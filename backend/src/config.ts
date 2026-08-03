@@ -1,0 +1,45 @@
+// Configuración central del backend: lectura de variables de entorno.
+// No se usa dotenv: las variables provienen de Vercel/Railway en producción
+// y hay valores por defecto hardcodeados para desarrollo local.
+// Los secretos (tokens, DATABASE_URL) quedan vacíos por defecto y se validan
+// al momento de usarlos (con mensajes claros) para no bloquear el arranque.
+// El tipo Config vive en backend/src/shared/models.ts (sección SOLO BACKEND).
+
+import type { Config } from './shared/models.js';
+
+export type { Config };
+
+// Valores por defecto para desarrollo local (sin .env).
+const DEFAULTS = {
+  port: 3000,
+  pocToken: 'poc-demo-001',
+  corsOrigin: 'http://localhost:4200',
+  geminiModel: 'gemini-3.5-flash-lite',
+  maxVerifyCandidates: 10,
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const port = Number(env.PORT ?? DEFAULTS.port);
+  if (Number.isNaN(port) || port <= 0) {
+    throw new Error(`PORT inválido: "${env.PORT}". Debe ser un número positivo.`);
+  }
+
+  const maxVerifyCandidates = Number(env.MAX_VERIFY_CANDIDATES ?? DEFAULTS.maxVerifyCandidates);
+  if (Number.isNaN(maxVerifyCandidates) || maxVerifyCandidates <= 0 || maxVerifyCandidates > 20) {
+    throw new Error(
+      `MAX_VERIFY_CANDIDATES inválido: "${env.MAX_VERIFY_CANDIDATES}". Debe estar entre 1 y 20.`,
+    );
+  }
+
+  return {
+    port,
+    cloudflareApiToken: env.CLOUDFLARE_API_TOKEN ?? '',
+    cloudflareAccountId: env.CLOUDFLARE_ACCOUNT_ID ?? '',
+    geminiApiKey: env.GEMINI_API_KEY ?? '',
+    geminiModel: env.GEMINI_MODEL || DEFAULTS.geminiModel,
+    pocToken: env.POC_TOKEN || DEFAULTS.pocToken,
+    databaseUrl: env.DATABASE_URL ?? '',
+    corsOrigin: env.CORS_ORIGIN || DEFAULTS.corsOrigin,
+    maxVerifyCandidates,
+  };
+}

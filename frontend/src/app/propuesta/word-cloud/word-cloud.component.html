@@ -1,0 +1,18 @@
+<div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 min-h-24">
+  @for (candidato of candidatos(); track candidato.dominio) {
+    <button
+      type="button"
+      class="word-tag"
+      [class.word-tag--selected]="candidato.seleccionado"
+      [class.word-tag--blocked]="bloqueado(candidato)"
+      [style.font-size]="tamanoFuente(candidato.peso)"
+      (click)="onClick(candidato)">
+      {{ candidato.dominio }}
+      @if (candidato.tier === 'premium') {
+        <span class="word-tag__tier">Premium</span>
+      }
+    </button>
+  } @empty {
+    <p class="text-sm text-slate-400">Sin candidatos para mostrar.</p>
+  }
+</div>

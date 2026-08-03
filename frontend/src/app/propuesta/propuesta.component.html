@@ -1,0 +1,200 @@
+<main class="min-h-screen bg-slate-50 text-slate-800">
+  <!-- Encabezado -->
+  <header class="bg-white border-b border-slate-200">
+    <div class="max-w-3xl mx-auto px-4 py-6">
+      <h1 class="text-2xl font-bold text-slate-900">Auto Domains</h1>
+      <p class="text-slate-500 text-sm">Genera, compara y verifica el dominio ideal para tu negocio.</p>
+    </div>
+  </header>
+
+  @if (!tokenValido()) {
+    <!-- Token del enlace no válido -->
+    <section class="max-w-3xl mx-auto px-4 py-20 text-center">
+      <h2 class="text-xl font-bold text-red-600">Enlace no válido</h2>
+      <p class="text-slate-500 mt-2">El enlace que usaste no corresponde a una propuesta válida.</p>
+    </section>
+  } @else {
+    @switch (fase()) {
+      @case ('form') {
+        <!-- Paso 1: formulario idea + ciudad -->
+        <section class="max-w-3xl mx-auto px-4 py-10">
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+            <h2 class="text-lg font-semibold text-slate-900 mb-1">Cuéntanos tu idea</h2>
+            <p class="text-sm text-slate-500 mb-5">Generaremos ~20 candidatos de dominio con un peso de relevancia.</p>
+
+            <label class="block mb-4">
+              <span class="block text-sm font-medium text-slate-600 mb-1">¿Cuál es la idea de tu negocio?</span>
+              <textarea
+                rows="3"
+                name="idea"
+                [(ngModel)]="idea"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                placeholder="Ej. Carpintería y muebles a medida"></textarea>
+            </label>
+
+            <label class="block mb-6">
+              <span class="block text-sm font-medium text-slate-600 mb-1">¿En qué ciudad se ubica?</span>
+              <input
+                type="text"
+                name="ciudad"
+                [(ngModel)]="ciudad"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                placeholder="Ej. Monterrey" />
+            </label>
+
+            <button
+              type="button"
+              (click)="generar()"
+              class="w-full sm:w-auto rounded-lg bg-indigo-600 px-6 py-2.5 font-semibold text-white hover:bg-indigo-700 transition-colors">
+              Generar propuestas
+            </button>
+          </div>
+        </section>
+      }
+
+      @case ('generating') {
+        <!-- Generando candidatos -->
+        <section class="max-w-3xl mx-auto px-4 py-24 text-center">
+          <div class="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+          <p class="mt-4 text-slate-600 font-medium">Generando candidatos…</p>
+        </section>
+      }
+
+      @case ('select') {
+        <!-- Paso 3a: presentación dual ligada (nube + checkboxes), multi-selección máx 10 -->
+        <section class="max-w-3xl mx-auto px-4 py-8">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <h2 class="text-lg font-semibold text-slate-900">Elige tus favoritos</h2>
+            <span class="text-sm text-slate-500">Seleccionados {{ seleccionados() }} de {{ MAX_SELECCION }}</span>
+          </div>
+          <p class="text-sm text-slate-500 mb-5">
+            Haz clic en la nube de palabras o marca los checkboxes; ambos están sincronizados.
+            Puedes editar tu idea y regenerar sin consultar disponibilidad.
+          </p>
+
+          <app-word-cloud [candidatos]="candidatos()" [maximo]="MAX_SELECCION" (toggle)="toggle($event)" />
+          <app-dominio-list [candidatos]="candidatos()" [maximo]="MAX_SELECCION" (toggle)="toggle($event)" />
+
+          <div class="flex flex-wrap gap-3 mt-6">
+            <button
+              type="button"
+              (click)="volverAEditar()"
+              class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+              Volver a editar mi idea
+            </button>
+            <button
+              type="button"
+              (click)="verificar()"
+              [disabled]="!haySeleccion()"
+              class="rounded-lg bg-indigo-600 px-5 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              Verificar disponibilidad
+            </button>
+          </div>
+        </section>
+      }
+
+      @case ('verifying') {
+        <!-- Verificando contra Cloudflare -->
+        <section class="max-w-3xl mx-auto px-4 py-24 text-center">
+          <div class="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+          <p class="mt-4 text-slate-600 font-medium">Verificando disponibilidad en Cloudflare…</p>
+          <p class="text-sm text-slate-400 mt-1">Solo consultamos los dominios que seleccionaste.</p>
+        </section>
+      }
+
+      @case ('results') {
+        <!-- Paso 3c: resultados duales, solo disponibles, selección única -->
+        <section class="max-w-3xl mx-auto px-4 py-8">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+            <h2 class="text-lg font-semibold text-slate-900">Dominios disponibles</h2>
+            <span class="text-sm text-slate-500">Selecciona uno para confirmar</span>
+          </div>
+          <p class="text-sm text-slate-500 mb-5">
+            Mostramos solo los dominios disponibles, con tamaño proporcional a su peso normalizado.
+          </p>
+
+          <app-word-cloud [candidatos]="candidatos()" [maximo]="1" (toggle)="toggle($event)" />
+          <app-dominio-list [candidatos]="candidatos()" [maximo]="1" (toggle)="toggle($event)" />
+
+          @if (seleccionados() === 0) {
+            <p class="mt-6 text-sm text-slate-500">
+              No encontramos dominios disponibles con los candidatos seleccionados.
+              <button type="button" (click)="volverAEditar()" class="text-indigo-600 underline ml-1">Intentar con otra idea</button>.
+            </p>
+          }
+
+          <div class="flex flex-wrap gap-3 mt-6">
+            <button
+              type="button"
+              (click)="volverAEditar()"
+              class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+              Volver a editar mi idea
+            </button>
+            <button
+              type="button"
+              (click)="confirmar()"
+              [disabled]="seleccionados() !== 1"
+              class="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              Confirmar dominio
+            </button>
+          </div>
+        </section>
+      }
+
+      @case ('confirming') {
+        <!-- Confirmando (estado solicitado) -->
+        <section class="max-w-3xl mx-auto px-4 py-24 text-center">
+          <div class="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+          <p class="mt-4 text-slate-600 font-medium">Confirmando tu dominio…</p>
+          @if (resumen(); as r) {
+            <p class="text-sm text-slate-500 mt-2">Dominio: <strong class="text-slate-800">{{ r.dominio }}</strong></p>
+          }
+        </section>
+      }
+
+      @case ('success') {
+        <!-- Fin del POC: resumen + 501 (sin pago) -->
+        <section class="max-w-3xl mx-auto px-4 py-16 text-center">
+          <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100">
+            <span class="text-2xl">✅</span>
+          </div>
+          <h2 class="text-2xl font-bold text-slate-900 mb-2">¡Listo!</h2>
+          @if (resumen(); as r) {
+            <p class="text-lg text-slate-700 mb-4">
+              Tu dominio será <strong class="text-indigo-600">{{ r.dominio }}</strong>.
+            </p>
+          }
+          @if (provisionarMensaje(); as mensaje) {
+            <p class="text-sm text-slate-600 mb-2">{{ mensaje }}</p>
+          }
+          <p class="text-sm text-slate-500 mb-8">
+            El aprovisionamiento no está implementado en esta versión (501).
+            Siguiente paso en el MVP: pago y activación.
+          </p>
+          <button
+            type="button"
+            (click)="volverAEditar()"
+            class="rounded-lg bg-indigo-600 px-6 py-2.5 font-semibold text-white hover:bg-indigo-700 transition-colors">
+            Generar otra propuesta
+          </button>
+        </section>
+      }
+
+      @case ('error') {
+        <!-- Manejo de errores -->
+        <section class="max-w-3xl mx-auto px-4 py-20 text-center">
+          <h2 class="text-xl font-bold text-red-600">Algo salió mal</h2>
+          @if (errorMensaje(); as mensaje) {
+            <p class="text-slate-600 mt-2">{{ mensaje }}</p>
+          }
+          <button
+            type="button"
+            (click)="reintentar()"
+            class="mt-6 rounded-lg bg-indigo-600 px-6 py-2.5 font-semibold text-white hover:bg-indigo-700 transition-colors">
+            Reintentar
+          </button>
+        </section>
+      }
+    }
+  }
+</main>

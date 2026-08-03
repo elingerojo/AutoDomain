@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.angular/
+# CSS generado por el precompilado de Tailwind (scripts/tailwind-build.mjs)
+src/styles.tailwind.css
+
+# Entorno y secretos
+.env
+
+# Planes y documentación interna
+plans

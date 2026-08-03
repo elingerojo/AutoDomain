@@ -1,0 +1,5 @@
+# Entorno y secretos
+.env
+
+# Planes y documentación interna
+plans
