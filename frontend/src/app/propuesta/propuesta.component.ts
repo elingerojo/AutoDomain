@@ -115,9 +115,16 @@ export class PropuestaComponent {
       }
     });
 
-    // Intento de retomar la sesión al cargar.
-    const guardado = localStorage.getItem(this.claveLocalStorage());
-    if (guardado) this.peticionRehidratar.set(guardado);
+    // Intento de retomar la sesión al cargar. El token de ruta (input.required)
+    // no está disponible durante el constructor (NG0950), por lo que la lectura
+    // del localStorage se hace dentro de un effect que corre cuando el input ya
+    // fue asignado por Angular.
+    effect(() => {
+      const token = this.token();
+      if (!token) return;
+      const guardado = localStorage.getItem(this.claveLocalStorage());
+      if (guardado) this.peticionRehidratar.set(guardado);
+    });
   }
 
   // --- Acciones ---
