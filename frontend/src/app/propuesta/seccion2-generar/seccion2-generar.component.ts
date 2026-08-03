@@ -8,8 +8,9 @@ import type { CandidatoEditable, DominioCurado, DominioGuardado } from '../model
 // Sección 2 — Ciclo de generación y edición de nombres base.
 // - La generación corre en el frontend con unique-names-generator (las palabras
 //   seleccionadas en la Sección 1 son los diccionarios).
-// - El visitante edita el texto de cada base, elige TLDs múltiples y marca
-//   "elegidos" (máx N = maxElegidos). Avance bloqueado si excede N.
+// - El visitante edita el texto de cada base y marca "elegidos" (máx N =
+//   maxElegidos). Los TLDs se eligen de forma GLOBAL (aplican a todas las bases)
+//   y el contador muestra: palabras elegidas × TLDs seleccionados.
 // - Botón "Con IA" (enriquecer con Gemini) visible desde el 2.º ciclo.
 // - Calificación automática (reordenar por prioridad) cuando la lista supera el
 //   límite configurable (geminiReduceLimit), sin recortar opciones.
@@ -54,6 +55,8 @@ export class Seccion2GenerarComponent {
 
   // Estado local de la Sección 2.
   readonly candidatos = signal<CandidatoEditable[]>([]);
+  // TLDs seleccionados de forma GLOBAL (aplican a todas las palabras base).
+  readonly tldsSeleccionados = signal<string[]>([]);
   // Número de ciclos de generación (el botón "Con IA" aparece desde el ciclo 2).
   readonly ciclo = signal(0);
   readonly generando = signal(false);
@@ -76,12 +79,16 @@ export class Seccion2GenerarComponent {
   readonly guardando = computed(() => ESTADO_CARGANDO.has(this.recursoGuardar.status()));
 
   readonly elegidos = computed(() => this.candidatos().filter((c) => c.elegido).length);
+  readonly tldsElegidos = computed(() => this.tldsSeleccionados().length);
+  // El contador de dominios candidatos es: palabras elegidas × TLDs seleccionados.
+  readonly dominiosCandidatos = computed(() => this.elegidos() * this.tldsElegidos());
   readonly excedeMaximo = computed(() => this.elegidos() > this.maxElegidos);
   readonly hayConIa = computed(() => this.ciclo() >= 2);
   readonly puedeGuardar = computed(
     () =>
       !!this.propuestaId() &&
       this.elegidos() >= 1 &&
+      this.tldsElegidos() >= 1 &&
       !this.excedeMaximo() &&
       !this.guardando() &&
       !this.calificando() &&
@@ -97,6 +104,7 @@ export class Seccion2GenerarComponent {
       const id = this.propuestaId();
       if (v > 0 && palabras.length > 0 && id) {
         this.candidatos.set([]);
+        this.tldsSeleccionados.set([]);
         this.ciclo.set(0);
         this.generarRonda();
       }
@@ -182,7 +190,7 @@ export class Seccion2GenerarComponent {
       for (const n of nuevas) {
         const base = sanearBase(n.base);
         if (base.length >= 3 && !porBase.has(base)) {
-          porBase.set(base, { base, peso: n.peso, tlds: [], elegido: false });
+          porBase.set(base, { base, peso: n.peso, elegido: false });
         }
       }
       let lista = [...porBase.values()];
@@ -233,13 +241,11 @@ export class Seccion2GenerarComponent {
     );
   }
 
-  onToggleTld(c: CandidatoEditable, tld: string): void {
-    this.candidatos.update((lista) =>
-      lista.map((x) => {
-        if (x.base !== c.base) return x;
-        const tiene = x.tlds.includes(tld);
-        return { ...x, tlds: tiene ? x.tlds.filter((t) => t !== tld) : [...x.tlds, tld] };
-      }),
+  // Los TLDs se eligen de forma global: aplican a TODAS las palabras base.
+  onToggleTldGlobal(tld: string): void {
+    this.aviso.set(null);
+    this.tldsSeleccionados.update((actuales) =>
+      actuales.includes(tld) ? actuales.filter((t) => t !== tld) : [...actuales, tld],
     );
   }
 
@@ -272,30 +278,33 @@ export class Seccion2GenerarComponent {
     const id = this.propuestaId();
     if (!id || !this.puedeGuardar()) return;
     this.aviso.set(null);
+    // Los TLDs globales se aplican a cada palabra base elegida.
+    const tlds = this.tldsSeleccionados();
     const curados: DominioCurado[] = this.candidatos()
       .filter((c) => c.elegido)
-      .map((c) => ({ base: c.base, tlds: c.tlds, peso: c.peso }));
+      .map((c) => ({ base: c.base, tlds, peso: c.peso }));
     this.curadosEnviados.set(curados);
     this.peticionGuardar.set({ id, candidatos: curados });
   }
 
   // --- Utilidades ---
 
-  tieneTld(c: CandidatoEditable, tld: string): boolean {
-    return c.tlds.includes(tld);
+  tieneTldGlobal(tld: string): boolean {
+    return this.tldsSeleccionados().includes(tld);
   }
 
   private agruparGuardados(guardados: DominioGuardado[]): CandidatoEditable[] {
     const mapa = new Map<string, CandidatoEditable>();
+    const tldsGlobales = new Set<string>();
     for (const g of guardados) {
       if (g.estado !== 'candidato') continue;
-      const previo = mapa.get(g.base);
-      if (previo) {
-        if (!previo.tlds.includes(g.tld)) previo.tlds.push(g.tld);
-      } else {
-        mapa.set(g.base, { base: g.base, peso: g.peso, tlds: [g.tld], elegido: true });
+      tldsGlobales.add(g.tld);
+      if (!mapa.has(g.base)) {
+        mapa.set(g.base, { base: g.base, peso: g.peso, elegido: true });
       }
     }
+    // En rehidratación, la selección global de TLDs = unión de los TLDs guardados.
+    if (tldsGlobales.size > 0) this.tldsSeleccionados.set([...tldsGlobales]);
     return [...mapa.values()].sort((a, b) => b.peso - a.peso);
   }
 

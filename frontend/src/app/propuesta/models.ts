@@ -41,10 +41,10 @@ export interface PalabraItem {
 }
 
 // Candidato editable de la Sección 2: un nombre base con su texto editable,
-// los TLDs marcados, su peso y si está marcado como "elegido".
+// su peso y si está marcado como "elegido". Los TLDs se eligen de forma GLOBAL
+// en la Sección 2 (aplican a todas las palabras base) y se aplican al guardar.
 export interface CandidatoEditable {
   base: string;
   peso: number; // 0–1
-  tlds: string[];
   elegido: boolean;
 }
