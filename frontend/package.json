@@ -1,6 +1,6 @@
 {
   "name": "auto-domains-frontend",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Frontend del POC de generación de propuestas de dominios (auto-domains). Angular v22 standalone (Signals + httpResource con fetch nativo) + Tailwind CSS v4.",
   "scripts": {

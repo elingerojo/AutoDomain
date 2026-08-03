@@ -50,6 +50,10 @@ export class Seccion3ValidarComponent {
   readonly elegido = signal<string | null>(null);
   readonly mostrarAdvertencia = signal(false);
   readonly errorMensaje = signal<string | null>(null);
+  // Resumen de confirmación capturado en una señal propia: el recurso de
+  // confirmar pierde su valor al anular la petición, y provisionar lo necesita
+  // cuando termina (501) para emitir el resultado final.
+  private readonly resumenConfirmado = signal<ResumenConfirmacion | null>(null);
 
   // Peticiones.
   readonly peticionVerificar = signal<PeticionVerificar | null>(null);
@@ -101,6 +105,7 @@ export class Seccion3ValidarComponent {
       this.elegido.set(null);
       this.errorMensaje.set(null);
       this.mostrarAdvertencia.set(false);
+      this.resumenConfirmado.set(null);
     });
 
     effect(() => {
@@ -127,6 +132,7 @@ export class Seccion3ValidarComponent {
         if (valor) {
           const id = this.propuestaId();
           const dominio = this.elegido();
+          this.resumenConfirmado.set(valor);
           this.fase.set('confirming');
           this.peticionConfirmar.set(null);
           if (id && dominio) this.peticionProvisionar.set({ dominio });
@@ -141,7 +147,7 @@ export class Seccion3ValidarComponent {
     effect(() => {
       const estado = this.recursoProvisionar.status();
       if (estado === 'error' || estado === 'resolved') {
-        const resumen = this.recursoConfirmar.value();
+        const resumen = this.resumenConfirmado();
         if (resumen) {
           const mensaje = this.mensajeProvisionar(this.recursoProvisionar.error());
           this.finalizado.emit({ resumen, provisionarMensaje: mensaje });
