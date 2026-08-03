@@ -64,7 +64,7 @@ export class Orchestrator {
       .replace(/^www\./, '');
     // Formato: etiqueta(s) + extensión (ej. ejemplo.com, ejemplo.com.mx).
     const etiqueta = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
-    if (!new RegExp(`^${etiqueta}(\\\\.${etiqueta})+$`).test(limpio)) return '';
+    if (!new RegExp(`^${etiqueta}(\\.${etiqueta})+$`).test(limpio)) return '';
     return limpio;
   }
 }
