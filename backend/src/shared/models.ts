@@ -17,13 +17,23 @@
 
 export type TierDominio = 'standard' | 'premium';
 
-export interface Candidato {
-  dominio: string;
-  peso: number; // 0–1 tras la normalización del orquestador
+// Candidato de la Sección 2: un NOMBRE BASE (sin extensión) con su peso 0–1.
+// El visitante elige después qué TLDs verificar para cada base.
+export interface CandidatoBase {
+  base: string;
+  peso: number; // 0–1 (heurístico en frontend; de Gemini en enriquecer/calificar)
+}
+
+// Candidato curado de la Sección 2: un nombre base con los TLDs que se quieren
+// verificar para esa base. Se persiste una fila en "dominios" por cada (base, tld).
+export interface DominioCurado {
+  base: string;
+  tlds: string[];
+  peso: number; // 0–1
 }
 
 export interface DominioDisponible {
-  dominio: string;
+  dominio: string; // FQDN completo (base + tld)
   pesoNormalizado: number;
   tier: TierDominio;
 }
@@ -34,33 +44,94 @@ export interface ResumenConfirmacion {
   siguientePaso: 'pago';
 }
 
-export interface RespuestaGenerar {
+// --- Requests ---
+
+export interface CrearRequest {
+  idea: string;
+  ciudad: string;
+  categoria: string;
+  palabras: string[];
+}
+
+export interface ActualizarRequest {
+  idea: string;
+  ciudad: string;
+  categoria: string;
+  palabras: string[];
+}
+
+export interface EnriquecerRequest {
+  // Nombres base actuales curados por el visitante (contexto para Gemini).
+  base: string[];
+}
+
+export interface CalificarRequest {
+  // Nombres base actuales con su peso (para reordenar/asignar prioridad).
+  base: CandidatoBase[];
+}
+
+export interface GuardarCandidatosRequest {
+  candidatos: DominioCurado[];
+}
+
+export interface VerificarRequest {
+  // Dominios completos (base + tld) ya persistidos en estado "candidato".
+  dominios: string[];
+}
+
+export interface ConfirmarRequest {
+  dominio: string;
+}
+
+export interface ProvisionarRequest {
+  dominio: string;
+}
+
+// --- Responses ---
+
+export interface RespuestaCrear {
   propuestaId: string;
-  candidatos: Candidato[];
+}
+
+export interface RespuestaActualizar {
+  propuestaId: string;
+}
+
+export interface RespuestaEnriquecer {
+  candidatos: CandidatoBase[]; // nuevos candidatos para agregar a la lista del frontend
+}
+
+export interface RespuestaCalificar {
+  candidatos: CandidatoBase[]; // lista completa reordenada por prioridad
+}
+
+export interface RespuestaGuardarCandidatos {
+  dominios: string[]; // dominios completos persistidos en estado "candidato"
 }
 
 export interface RespuestaVerificar {
   dominios: DominioDisponible[];
 }
 
-export interface GenerarRequest {
-  idea: string;
-  ciudad: string;
-}
-
-export interface VerificarRequest {
-  propuestaId: string;
-  dominios: string[];
-}
-
-export interface ConfirmarRequest {
-  propuestaId: string;
+// Fila guardada de "dominios" para rehidratar la sesión (Sección 2/3).
+export interface DominioGuardado {
+  base: string;
+  tld: string;
   dominio: string;
+  peso: number;
+  estado: EstadoDominio;
+  tier?: TierDominio | null;
 }
 
-export interface ProvisionarRequest {
-  propuestaId: string;
-  dominio: string;
+export interface RespuestaRehidratar {
+  propuesta: {
+    id: string;
+    idea: string;
+    ciudad: string;
+    categoria: string;
+    palabras: string[];
+  };
+  dominios: DominioGuardado[];
 }
 
 // ----------------------------------------------------------------------------
@@ -79,16 +150,29 @@ export interface Config {
   pocToken: string;
   databaseUrl: string;
   corsOrigin: string;
+  // Máximo de dominios a verificar por ciclo y máximo de "elegidos" de la Sección 2.
   maxVerifyCandidates: number;
+  // Tope de bases generadas en la Sección 2 (valida guardar-candidatos).
+  maxBases: number;
+  // Límite que dispara la calificación automática (cuando la lista de opciones lo supera).
+  geminiReduceLimit: number;
 }
 
-export type EstadoDominio = 'preguntado' | 'disponible' | 'no_disponible' | 'solicitado' | 'asignado';
+export type EstadoDominio =
+  | 'candidato'
+  | 'preguntado'
+  | 'disponible'
+  | 'no_disponible'
+  | 'solicitado'
+  | 'asignado';
 
 // Espejo de la tabla `propuestas` (schema.ts es la definición Drizzle).
 export interface PropuestaRow {
   id: string;
   idea: string;
   ciudad: string;
+  categoria: string;
+  palabras: string[];
   token: string;
   creadaEn: Date;
 }
@@ -97,6 +181,8 @@ export interface PropuestaRow {
 export interface DominioRow {
   id: string;
   propuestaId: string;
+  base: string;
+  tld: string;
   dominio: string;
   peso: number;
   estado: EstadoDominio;

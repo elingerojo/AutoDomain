@@ -13,8 +13,13 @@ const limitador = (nombre: string) =>
     max: 50,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: `Demasiadas solicitudes a /${nombre}. Intenta de nuevo más tarde.` },
+    message: { error: `Demasiadas solicitudes a ${nombre}. Intenta de nuevo más tarde.` },
   });
+
+function limpiarPalabras(valor: unknown): string[] {
+  if (!Array.isArray(valor)) return [];
+  return [...new Set(valor.filter((p): p is string => typeof p === 'string' && p.trim().length > 0).map((p) => p.trim()))];
+}
 
 export function buildPropuestaRouter(service: PropuestaService, config: Config): Router {
   const router = Router();
@@ -30,9 +35,10 @@ export function buildPropuestaRouter(service: PropuestaService, config: Config):
     next();
   });
 
-  router.post('/generar', limitador('generar'), async (req, res) => {
+  // POST /api/propuestas — crear (inicio de la Sección 1)
+  router.post('/', async (req, res) => {
     try {
-      const { idea, ciudad } = (req.body ?? {}) as Record<string, unknown>;
+      const { idea, ciudad, categoria, palabras } = (req.body ?? {}) as Record<string, unknown>;
       if (typeof idea !== 'string' || idea.trim().length < 3) {
         res.status(400).json({ error: 'La idea de negocio es obligatoria (mínimo 3 caracteres)' });
         return;
@@ -41,26 +47,126 @@ export function buildPropuestaRouter(service: PropuestaService, config: Config):
         res.status(400).json({ error: 'La ciudad es obligatoria (mínimo 2 caracteres)' });
         return;
       }
-      const resultado = await service.generar({ idea: idea.trim(), ciudad: ciudad.trim() });
+      if (typeof categoria !== 'string' || categoria.trim().length === 0) {
+        res.status(400).json({ error: 'La categoría es obligatoria' });
+        return;
+      }
+      const resultado = await service.crear({
+        idea: idea.trim(),
+        ciudad: ciudad.trim(),
+        categoria: categoria.trim(),
+        palabras: limpiarPalabras(palabras),
+      });
       res.json(resultado);
     } catch (err) {
-      manejarError(res, err, 'No se pudo generar la propuesta');
+      manejarError(res, err, 'No se pudo crear la propuesta');
     }
   });
 
-  router.post('/verificar', limitador('verificar'), async (req, res) => {
+  // PATCH /api/propuestas/:id — actualizar la Sección 1 (upsert de la misma fila)
+  router.patch('/:id', async (req, res) => {
     try {
-      const { propuestaId, dominios } = (req.body ?? {}) as Record<string, unknown>;
-      if (typeof propuestaId !== 'string' || !propuestaId) {
-        res.status(400).json({ error: 'propuestaId es obligatorio' });
+      const { idea, ciudad, categoria, palabras } = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof idea !== 'string' || idea.trim().length < 3) {
+        res.status(400).json({ error: 'La idea de negocio es obligatoria (mínimo 3 caracteres)' });
         return;
       }
+      if (typeof ciudad !== 'string' || ciudad.trim().length < 2) {
+        res.status(400).json({ error: 'La ciudad es obligatoria (mínimo 2 caracteres)' });
+        return;
+      }
+      if (typeof categoria !== 'string' || categoria.trim().length === 0) {
+        res.status(400).json({ error: 'La categoría es obligatoria' });
+        return;
+      }
+      const resultado = await service.actualizar(req.params.id, {
+        idea: idea.trim(),
+        ciudad: ciudad.trim(),
+        categoria: categoria.trim(),
+        palabras: limpiarPalabras(palabras),
+      });
+      res.json(resultado);
+    } catch (err) {
+      manejarError(res, err, 'No se pudo actualizar la propuesta');
+    }
+  });
+
+  // GET /api/propuestas/:id — rehidratar la sesión (retomar al recargar)
+  router.get('/:id', async (req, res) => {
+    try {
+      const resultado = await service.rehidratar(req.params.id);
+      res.json(resultado);
+    } catch (err) {
+      manejarError(res, err, 'No se pudo rehidratar la propuesta');
+    }
+  });
+
+  // POST /api/propuestas/:id/enriquecer — botón "Con IA" (manual, ciclo 2+)
+  router.post('/:id/enriquecer', limitador('enriquecer'), async (req, res) => {
+    try {
+      const { base } = (req.body ?? {}) as Record<string, unknown>;
+      const lista = Array.isArray(base)
+        ? base.filter((b): b is string => typeof b === 'string' && b.trim().length > 0)
+        : [];
+      if (lista.length === 0) {
+        res.status(400).json({ error: 'Se requiere la base actual de nombres para enriquecer' });
+        return;
+      }
+      const resultado = await service.enriquecer(req.params.id, lista);
+      res.json({ candidatos: resultado });
+    } catch (err) {
+      manejarError(res, err, 'No se pudo enriquecer con IA');
+    }
+  });
+
+  // POST /api/propuestas/:id/calificar — automática (reordena por prioridad, sin recorte)
+  router.post('/:id/calificar', limitador('calificar'), async (req, res) => {
+    try {
+      const { base } = (req.body ?? {}) as Record<string, unknown>;
+      const lista = Array.isArray(base)
+        ? base.filter(
+            (b): b is { base: string; peso: number } =>
+              typeof b === 'object' &&
+              b !== null &&
+              typeof (b as { base?: unknown }).base === 'string' &&
+              typeof (b as { peso?: unknown }).peso === 'number',
+          )
+        : [];
+      if (lista.length === 0) {
+        res.status(400).json({ error: 'Se requiere la lista de nombres base para calificar' });
+        return;
+      }
+      const resultado = await service.calificar(req.params.id, lista);
+      res.json({ candidatos: resultado });
+    } catch (err) {
+      manejarError(res, err, 'No se pudo calificar');
+    }
+  });
+
+  // POST /api/propuestas/:id/candidatos — guardar candidatos (Sección 2 -> 3)
+  router.post('/:id/candidatos', async (req, res) => {
+    try {
+      const { candidatos } = (req.body ?? {}) as Record<string, unknown>;
+      if (!Array.isArray(candidatos)) {
+        res.status(400).json({ error: 'candidatos debe ser una lista' });
+        return;
+      }
+      const resultado = await service.guardarCandidatos(
+        req.params.id,
+        candidatos as Array<{ base: string; tlds: string[]; peso: number }>,
+      );
+      res.json(resultado);
+    } catch (err) {
+      manejarError(res, err, 'No se pudieron guardar los candidatos');
+    }
+  });
+
+  // POST /api/propuestas/:id/verificar — disponibilidad real en Cloudflare
+  router.post('/:id/verificar', limitador('verificar'), async (req, res) => {
+    try {
+      const { dominios } = (req.body ?? {}) as Record<string, unknown>;
       if (!Array.isArray(dominios) || dominios.length === 0) {
         res.status(400).json({ error: 'Debes seleccionar al menos un dominio' });
-        return;
-      }
-      if (dominios.length > config.maxVerifyCandidates) {
-        res.status(400).json({ error: `Máximo ${config.maxVerifyCandidates} dominios por verificación` });
         return;
       }
       const limpios = [
@@ -78,21 +184,22 @@ export function buildPropuestaRouter(service: PropuestaService, config: Config):
         res.status(400).json({ error: 'Uno o más dominios no tienen un formato válido' });
         return;
       }
-      const resultado = await service.verificar({ propuestaId, dominios: limpios });
+      const resultado = await service.verificar(req.params.id, limpios);
       res.json(resultado);
     } catch (err) {
       manejarError(res, err, 'No se pudo verificar la disponibilidad');
     }
   });
 
-  router.post('/confirmar', async (req, res) => {
+  // POST /api/propuestas/:id/confirmar — marca "solicitado" (la advertencia es de UI)
+  router.post('/:id/confirmar', async (req, res) => {
     try {
-      const { propuestaId, dominio } = (req.body ?? {}) as Record<string, unknown>;
-      if (typeof propuestaId !== 'string' || !propuestaId || typeof dominio !== 'string' || !dominio) {
-        res.status(400).json({ error: 'propuestaId y dominio son obligatorios' });
+      const { dominio } = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof dominio !== 'string' || dominio.trim().length === 0) {
+        res.status(400).json({ error: 'El dominio es obligatorio' });
         return;
       }
-      const resultado = await service.confirmar({ propuestaId, dominio: dominio.toLowerCase().trim() });
+      const resultado = await service.confirmar(req.params.id, dominio.toLowerCase().trim());
       res.json(resultado);
     } catch (err) {
       manejarError(res, err, 'No se pudo confirmar el dominio');

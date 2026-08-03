@@ -1,38 +1,30 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { environment } from '../../environments/environment';
-import { PropuestaService } from './propuesta.service';
-import {
-  type ConfirmarRequest,
-  type DominioItem,
-  type EventoToggle,
-  type GenerarRequest,
-  type ProvisionarRequest,
-  type ResumenConfirmacion,
-  type VerificarRequest,
+import { PropuestaService, type PeticionActualizar } from './propuesta.service';
+import type {
+  CrearRequest,
+  DominioCurado,
+  DominioGuardado,
+  ResumenConfirmacion,
+  RespuestaRehidratar,
 } from './models';
-import { WordCloudComponent } from './word-cloud/word-cloud.component';
-import { DominioListComponent } from './dominio-list/dominio-list.component';
+import { Seccion1DefinirComponent, type DatosSeccion1, type PropuestaInicial } from './seccion1-definir/seccion1-definir.component';
+import { Seccion2GenerarComponent } from './seccion2-generar/seccion2-generar.component';
+import { Seccion3ValidarComponent, type ResultadoFinal } from './seccion3-validar/seccion3-validar.component';
 
-export type Fase =
-  | 'form'
-  | 'generating'
-  | 'select'
-  | 'verifying'
-  | 'results'
-  | 'confirming'
-  | 'success'
-  | 'error';
+// Shell del asistente de 3 secciones + pantalla final. Maneja la persistencia
+// de la Sección 1 (crear/actualizar), la rehidratación de la sesión y la
+// navegación entre secciones (conservando el estado de cada una).
 
-// Estados de recurso (httpResource): 'idle' | 'loading' | 'reloading' | 'resolved' | 'error' | 'local'.
-const ESTADO_RESUELTO = 'resolved' as const;
-const ESTADO_ERROR = 'error' as const;
+export type Seccion = 1 | 2 | 3 | 4;
+
+const ESTADO_CARGANDO = new Set(['loading', 'reloading']);
 
 @Component({
   selector: 'app-propuesta',
   standalone: true,
-  imports: [FormsModule, WordCloudComponent, DominioListComponent],
+  imports: [Seccion1DefinirComponent, Seccion2GenerarComponent, Seccion3ValidarComponent],
   templateUrl: './propuesta.component.html',
   styleUrls: ['./propuesta.component.css'],
 })
@@ -42,181 +34,188 @@ export class PropuestaComponent {
 
   private readonly service = inject(PropuestaService);
 
-  // --- Formulario ---
-  readonly idea = signal('');
-  readonly ciudad = signal('');
-
-  // --- Peticiones (httpResource + fetch nativo) ---
-  readonly peticionGenerar = signal<GenerarRequest | null>(null);
-  readonly recursoGenerar = this.service.generar(this.peticionGenerar);
-
-  readonly peticionVerificar = signal<VerificarRequest | null>(null);
-  readonly recursoVerificar = this.service.verificar(this.peticionVerificar);
-
-  readonly peticionConfirmar = signal<ConfirmarRequest | null>(null);
-  readonly recursoConfirmar = this.service.confirmar(this.peticionConfirmar);
-
-  readonly peticionProvisionar = signal<ProvisionarRequest | null>(null);
-  readonly recursoProvisionar = this.service.provisionar(this.peticionProvisionar);
-
-  // --- Estado de la UI ---
-  readonly fase = signal<Fase>('form');
-  // Recuerda en qué vista dual quedarse al reintentar tras un error.
-  readonly modo = signal<'select' | 'results'>('select');
-  readonly candidatos = signal<DominioItem[]>([]);
+  // --- Navegación y estado compartido ---
+  readonly seccion = signal<Seccion>(1);
   readonly propuestaId = signal<string | null>(null);
+  readonly propuestaInicial = signal<PropuestaInicial | null>(null);
+  readonly palabrasSeleccionadas = signal<string[]>([]);
+  // Candidatos curados que pasan de la Sección 2 a la 3.
+  readonly candidatosCurados = signal<DominioCurado[]>([]);
+  // Filas crudas guardadas (para restaurar la Sección 2 al rehidratar).
+  readonly candidatosInicialesSeccion2 = signal<DominioGuardado[]>([]);
+  // Versión de la Sección 1 (se incrementa al re-enviar para regenerar la Sección 2).
+  readonly versionSeccion2 = signal(0);
+
+  // --- Pantalla final ---
   readonly resumen = signal<ResumenConfirmacion | null>(null);
   readonly provisionarMensaje = signal<string | null>(null);
   readonly errorMensaje = signal<string | null>(null);
 
-  readonly MAX_SELECCION = 10;
+  // --- Peticiones (crear / actualizar / rehidratar) ---
+  readonly peticionCrear = signal<CrearRequest | null>(null);
+  readonly recursoCrear = this.service.crear(this.peticionCrear);
 
-  readonly tokenValido = computed(() => this.token() === environment.pocToken);
-  readonly seleccionados = computed(() => this.candidatos().filter((c) => c.seleccionado).length);
-  readonly haySeleccion = computed(() => this.seleccionados() > 0);
-  readonly dominiosSeleccionados = computed(() =>
-    this.candidatos().filter((c) => c.seleccionado).map((c) => c.dominio),
+  readonly peticionActualizar = signal<PeticionActualizar | null>(null);
+  readonly recursoActualizar = this.service.actualizar(this.peticionActualizar);
+
+  readonly peticionRehidratar = signal<string | null>(null);
+  readonly recursoRehidratar = this.service.rehidratar(this.peticionRehidratar);
+
+  readonly persistiendo = computed(
+    () => ESTADO_CARGANDO.has(this.recursoCrear.status()) || ESTADO_CARGANDO.has(this.recursoActualizar.status()),
   );
 
+  readonly tokenValido = computed(() => this.token() === environment.pocToken);
+
+  private readonly claveLocalStorage = () => `autoDomains.propuesta.${this.token()}`;
+
   constructor() {
-    // Avance de fases: al resolverse/fallar cada recurso se actualiza el estado.
+    // Avance al terminar la Sección 1 (crear o actualizar).
     effect(() => {
-      const estado = this.recursoGenerar.status();
-      if (estado === ESTADO_RESUELTO) {
-        const valor = this.recursoGenerar.value();
+      if (this.recursoCrear.status() === 'resolved') {
+        const valor = this.recursoCrear.value();
         if (valor) {
           this.propuestaId.set(valor.propuestaId);
-          this.candidatos.set(
-            valor.candidatos.map((c) => ({ dominio: c.dominio, peso: c.peso, seleccionado: false })),
-          );
-          this.modo.set('select');
-          this.fase.set('select');
+          localStorage.setItem(this.claveLocalStorage(), valor.propuestaId);
+          this.errorMensaje.set(null);
+          this.seccion.set(2);
         }
-      } else if (estado === ESTADO_ERROR) {
-        this.errorMensaje.set(this.mensajeError(this.recursoGenerar.error(), 'No se pudo generar la propuesta'));
-        this.fase.set('error');
+        this.peticionCrear.set(null);
+      } else if (this.recursoCrear.status() === 'error') {
+        this.errorMensaje.set(this.mensajeError(this.recursoCrear.error(), 'No se pudo crear la propuesta'));
+        this.peticionCrear.set(null);
       }
     });
 
     effect(() => {
-      const estado = this.recursoVerificar.status();
-      if (estado === ESTADO_RESUELTO) {
-        const valor = this.recursoVerificar.value();
+      if (this.recursoActualizar.status() === 'resolved') {
+        this.errorMensaje.set(null);
+        this.seccion.set(2);
+        this.peticionActualizar.set(null);
+      } else if (this.recursoActualizar.status() === 'error') {
+        this.errorMensaje.set(this.mensajeError(this.recursoActualizar.error(), 'No se pudo actualizar la propuesta'));
+        this.peticionActualizar.set(null);
+      }
+    });
+
+    // Rehidratación: retoma la sesión guardada (persistencia Híbrida).
+    effect(() => {
+      const estado = this.recursoRehidratar.status();
+      if (estado === 'resolved') {
+        const valor = this.recursoRehidratar.value();
         if (valor) {
-          // Resultados en vista dual: solo disponibles, con peso normalizado.
-          this.candidatos.set(
-            valor.dominios.map((d) => ({
-              dominio: d.dominio,
-              peso: d.pesoNormalizado,
-              seleccionado: false,
-              tier: d.tier,
-            })),
-          );
-          this.modo.set('results');
-          this.fase.set('results');
+          this.aplicarRehidratacion(valor);
         }
-      } else if (estado === ESTADO_ERROR) {
-        this.errorMensaje.set(
-          this.mensajeError(this.recursoVerificar.error(), 'No se pudo verificar la disponibilidad'),
-        );
-        this.fase.set('error');
+        this.peticionRehidratar.set(null);
+      } else if (estado === 'error') {
+        // La propuesta guardada ya no existe: se limpia y se empieza de cero.
+        localStorage.removeItem(this.claveLocalStorage());
+        this.errorMensaje.set(null);
+        this.peticionRehidratar.set(null);
       }
     });
 
-    effect(() => {
-      const estado = this.recursoConfirmar.status();
-      if (estado === ESTADO_RESUELTO) {
-        const valor = this.recursoConfirmar.value();
-        if (valor) {
-          this.resumen.set(valor);
-          // Tras confirmar (estado "solicitado"), se llama al aprovisionamiento (501).
-          const id = this.propuestaId();
-          if (id) this.peticionProvisionar.set({ propuestaId: id, dominio: valor.dominio });
-        }
-      } else if (estado === ESTADO_ERROR) {
-        this.errorMensaje.set(this.mensajeError(this.recursoConfirmar.error(), 'No se pudo confirmar el dominio'));
-        this.fase.set('error');
-      }
-    });
-
-    effect(() => {
-      const estado = this.recursoProvisionar.status();
-      if (estado === ESTADO_ERROR) {
-        // El 501 es el fin esperado del POC (sin pago).
-        this.provisionarMensaje.set(this.mensajeProvisionar(this.recursoProvisionar.error()));
-        this.fase.set('success');
-      } else if (estado === ESTADO_RESUELTO) {
-        this.provisionarMensaje.set('El aprovisionamiento respondió de forma inesperada.');
-        this.fase.set('success');
-      }
-    });
+    // Intento de retomar la sesión al cargar.
+    const guardado = localStorage.getItem(this.claveLocalStorage());
+    if (guardado) this.peticionRehidratar.set(guardado);
   }
 
-  // --- Acciones del visitante ---
+  // --- Acciones ---
 
-  generar(): void {
-    const idea = this.idea().trim();
-    const ciudad = this.ciudad().trim();
-    if (idea.length < 3) {
-      this.errorMensaje.set('Escribe una idea de negocio (mínimo 3 caracteres).');
-      this.fase.set('error');
-      return;
-    }
-    if (ciudad.length < 2) {
-      this.errorMensaje.set('Escribe una ciudad (mínimo 2 caracteres).');
-      this.fase.set('error');
-      return;
-    }
+  onSeccion1Continuar(datos: DatosSeccion1): void {
+    const propuestaInicial: PropuestaInicial = {
+      idea: datos.idea,
+      ciudad: datos.ciudad,
+      categoria: datos.categoria,
+      palabras: datos.palabras,
+    };
+    this.propuestaInicial.set(propuestaInicial);
+    this.palabrasSeleccionadas.set(datos.palabras);
+    this.versionSeccion2.update((v) => v + 1);
     this.errorMensaje.set(null);
-    this.fase.set('generating');
-    this.peticionGenerar.set({ idea, ciudad });
-  }
 
-  toggle(ev: EventoToggle): void {
-    this.candidatos.update((lista) =>
-      lista.map((c) => (c.dominio === ev.dominio ? { ...c, seleccionado: ev.seleccionado } : c)),
-    );
-  }
-
-  verificar(): void {
     const id = this.propuestaId();
-    const dominios = this.dominiosSeleccionados();
-    if (!id || dominios.length === 0) return;
-    this.errorMensaje.set(null);
-    this.fase.set('verifying');
-    // Solo viajan los seleccionados (máx 10, impuesto por el backend).
-    this.peticionVerificar.set({ propuestaId: id, dominios });
+    if (id) {
+      this.peticionActualizar.set({ id, ...datos });
+    } else {
+      this.peticionCrear.set(datos);
+    }
   }
 
-  confirmar(): void {
-    const id = this.propuestaId();
-    const seleccion = this.dominiosSeleccionados();
-    if (!id || seleccion.length !== 1) return;
-    this.errorMensaje.set(null);
-    this.fase.set('confirming');
-    this.peticionConfirmar.set({ propuestaId: id, dominio: seleccion[0] });
+  onSeccion2Regresar(): void {
+    this.seccion.set(1);
   }
 
-  // Vuelve al formulario sin consultar Cloudflare (nuevo ciclo genera otra propuesta).
-  volverAEditar(): void {
-    this.peticionGenerar.set(null);
-    this.peticionVerificar.set(null);
-    this.peticionConfirmar.set(null);
-    this.peticionProvisionar.set(null);
-    this.candidatos.set([]);
+  onSeccion2Guardado(curados: DominioCurado[]): void {
+    this.candidatosCurados.set(curados);
+    this.seccion.set(3);
+  }
+
+  onSeccion3Regresar(): void {
+    this.seccion.set(2);
+  }
+
+  onSeccion3Finalizado(resultado: ResultadoFinal): void {
+    this.resumen.set(resultado.resumen);
+    this.provisionarMensaje.set(resultado.provisionarMensaje);
+    this.seccion.set(4);
+  }
+
+  reiniciar(): void {
+    localStorage.removeItem(this.claveLocalStorage());
+    this.seccion.set(1);
     this.propuestaId.set(null);
+    this.propuestaInicial.set(null);
+    this.palabrasSeleccionadas.set([]);
+    this.candidatosCurados.set([]);
+    this.candidatosInicialesSeccion2.set([]);
+    this.versionSeccion2.set(0);
     this.resumen.set(null);
     this.provisionarMensaje.set(null);
     this.errorMensaje.set(null);
-    this.fase.set('form');
   }
 
-  reintentar(): void {
-    this.errorMensaje.set(null);
-    this.fase.set(this.modo());
+  // Navegación del stepper: solo permite ir hacia atrás.
+  irA(paso: number): void {
+    if (paso < this.seccion()) this.seccion.set(paso as Seccion);
+  }
+
+  nombrePaso(n: number): string {
+    return n === 1 ? 'Definir' : n === 2 ? 'Generar' : 'Validar';
   }
 
   // --- Utilidades ---
+
+  private aplicarRehidratacion(valor: RespuestaRehidratar): void {
+    const { propuesta, dominios } = valor;
+    this.propuestaId.set(propuesta.id);
+    this.propuestaInicial.set({
+      idea: propuesta.idea,
+      ciudad: propuesta.ciudad,
+      categoria: propuesta.categoria,
+      palabras: propuesta.palabras,
+    });
+    this.palabrasSeleccionadas.set(propuesta.palabras);
+    // Filas crudas para restaurar la Sección 2 y agrupadas para la Sección 3.
+    this.candidatosInicialesSeccion2.set(dominios);
+    this.candidatosCurados.set(this.agruparGuardados(dominios));
+    // Si hay candidatos guardados, se retoma la Sección 2; si no, la Sección 1.
+    this.seccion.set(dominios.length > 0 ? 2 : 1);
+  }
+
+  private agruparGuardados(guardados: DominioGuardado[]): DominioCurado[] {
+    const mapa = new Map<string, DominioCurado>();
+    for (const g of guardados) {
+      if (g.estado !== 'candidato') continue;
+      const previo = mapa.get(g.base);
+      if (previo) {
+        if (!previo.tlds.includes(g.tld)) previo.tlds.push(g.tld);
+      } else {
+        mapa.set(g.base, { base: g.base, tlds: [g.tld], peso: g.peso });
+      }
+    }
+    return [...mapa.values()].sort((a, b) => b.peso - a.peso);
+  }
 
   private mensajeError(err: unknown, fallback: string): string {
     if (err instanceof HttpErrorResponse) {
@@ -224,15 +223,5 @@ export class PropuestaComponent {
       if (cuerpo && typeof cuerpo.error === 'string' && cuerpo.error) return cuerpo.error;
     }
     return fallback;
-  }
-
-  private mensajeProvisionar(err: unknown): string {
-    if (err instanceof HttpErrorResponse) {
-      const cuerpo = err.error as { mensaje?: string } | undefined;
-      if (cuerpo && typeof cuerpo.mensaje === 'string' && cuerpo.mensaje) return cuerpo.mensaje;
-      if (err.status === 501) return 'Not Implemented (501)';
-      return `Error inesperado del aprovisionamiento (${err.status})`;
-    }
-    return 'El aprovisionamiento no está implementado en esta versión (501).';
   }
 }

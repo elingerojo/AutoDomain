@@ -1,6 +1,6 @@
 {
   "name": "auto-domains-backend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Backend del POC de generación de propuestas de dominios (auto-domains). Implementa los endpoints generar/verificar/confirmar y el motor semántico híbrido (propio + Gemini).",
   "type": "module",

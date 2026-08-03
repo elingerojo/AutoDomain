@@ -1,0 +1,136 @@
+<section class="max-w-3xl mx-auto px-4 py-8">
+  @switch (fase()) {
+    @case ('select') {
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+        <h2 class="text-lg font-semibold text-slate-900">3 · Elige qué verificar</h2>
+        <span class="text-sm text-slate-500">Seleccionados {{ seleccionados().length }} de {{ maxSeleccion }}</span>
+      </div>
+      <p class="text-sm text-slate-500 mb-5">
+        Estos son los dominios completos (nombre base + extensión) que guardaste.
+        Marca hasta {{ maxSeleccion }} y verifica su disponibilidad real en Cloudflare.
+        La nube y los checkboxes están sincronizados.
+      </p>
+
+      <app-word-cloud [candidatos]="itemsSeleccion()" [maximo]="maxSeleccion" (toggle)="toggleSeleccion($event)" />
+      <app-dominio-list [candidatos]="itemsSeleccion()" [maximo]="maxSeleccion" (toggle)="toggleSeleccion($event)" />
+
+      @if (seleccionados().length > maxSeleccion) {
+        <p class="mt-3 text-sm text-amber-700">Máximo {{ maxSeleccion }} dominios para verificar.</p>
+      }
+
+      <div class="flex flex-wrap gap-3 mt-6">
+        <button
+          type="button"
+          (click)="volverASeccion2()"
+          class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+          ← Volver a la Sección 2
+        </button>
+        <button
+          type="button"
+          (click)="onVerificar()"
+          [disabled]="!puedeVerificar()"
+          class="rounded-lg bg-indigo-600 px-6 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors ml-auto">
+          Verificar disponibilidad
+        </button>
+      </div>
+    }
+
+    @case ('verifying') {
+      <div class="py-24 text-center">
+        <div class="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+        <p class="mt-4 text-slate-600 font-medium">Verificando disponibilidad en Cloudflare…</p>
+        <p class="text-sm text-slate-400 mt-1">Solo consultamos los dominios que seleccionaste.</p>
+      </div>
+    }
+
+    @case ('results') {
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+        <h2 class="text-lg font-semibold text-slate-900">Dominios disponibles</h2>
+        <span class="text-sm text-slate-500">Selecciona uno para confirmar</span>
+      </div>
+      <p class="text-sm text-slate-500 mb-5">
+        Mostramos solo los dominios disponibles, con tamaño proporcional a su peso normalizado.
+      </p>
+
+      @if (hayDisponibles()) {
+        <app-word-cloud [candidatos]="itemsResultados()" [maximo]="1" (toggle)="toggleElegido($event)" />
+        <app-dominio-list [candidatos]="itemsResultados()" [maximo]="1" (toggle)="toggleElegido($event)" />
+      } @else {
+        <p class="text-sm text-slate-500">
+          No encontramos dominios disponibles con los candidatos seleccionados.
+          <button type="button" (click)="volverASeccion2()" class="text-indigo-600 underline ml-1">Volver a la Sección 2</button>.
+        </p>
+      }
+
+      <div class="flex flex-wrap gap-3 mt-6">
+        <button
+          type="button"
+          (click)="volverASeccion2()"
+          class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+          ← Volver a la Sección 2
+        </button>
+        <button
+          type="button"
+          (click)="solicitarConfirmacion()"
+          [disabled]="!puedeConfirmar()"
+          class="rounded-lg bg-emerald-600 px-6 py-2.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors ml-auto">
+          Confirmar dominio
+        </button>
+      </div>
+    }
+
+    @case ('confirming') {
+      <div class="py-24 text-center">
+        <div class="inline-block h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
+        <p class="mt-4 text-slate-600 font-medium">Confirmando tu dominio…</p>
+        @if (elegido(); as d) {
+          <p class="text-sm text-slate-500 mt-2">Dominio: <strong class="text-slate-800">{{ d }}</strong></p>
+        }
+      </div>
+    }
+
+    @case ('error') {
+      <div class="py-20 text-center">
+        <h2 class="text-xl font-bold text-red-600">Algo salió mal</h2>
+        @if (errorMensaje(); as mensaje) {
+          <p class="text-slate-600 mt-2">{{ mensaje }}</p>
+        }
+        <button
+          type="button"
+          (click)="volverASeccion2()"
+          class="mt-6 rounded-lg bg-indigo-600 px-6 py-2.5 font-semibold text-white hover:bg-indigo-700 transition-colors">
+          Volver a la Sección 2
+        </button>
+      </div>
+    }
+  }
+
+  @if (mostrarAdvertencia()) {
+    <!-- Advertencia definitiva antes de confirmar/“comprar” -->
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" (click)="onAdvertenciaCancelar()">
+      <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl" (click)="$event.stopPropagation()">
+        <h3 class="text-lg font-bold text-slate-900 mb-2">⚠️ Confirmación definitiva</h3>
+        <p class="text-sm text-slate-600 mb-2">
+          Vas a solicitar el dominio <strong class="text-slate-900">{{ elegido() }}</strong>.
+        </p>
+        <p class="text-sm text-slate-600 mb-5">
+          ¿Estás seguro? Es <strong>definitivo</strong>. Se comprará el dominio y no se puede cambiar.
+        </p>
+        <div class="flex justify-end gap-3">
+          <button
+            type="button"
+            (click)="onAdvertenciaCancelar()"
+            class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            (click)="onAdvertenciaAceptar()"
+            class="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white hover:bg-emerald-700 transition-colors">
+            Sí, confirmar
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</section>

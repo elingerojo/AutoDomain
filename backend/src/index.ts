@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import { loadConfig } from './config.js';
 import { initDb } from './db/client.js';
-import { OwnGenerator } from './semantic/own-generator.js';
 import { GeminiAdapter } from './semantic/gemini-adapter.js';
 import { Orchestrator } from './semantic/orchestrator.js';
 import { CloudflareChecker } from './availability/cloudflare.checker.js';
@@ -18,18 +17,20 @@ function main(): void {
   // un mensaje claro (ver getDb en db/client.ts).
   if (!config.databaseUrl) {
     console.warn(
-      '[auto-domains] AVISO: DATABASE_URL no está definida. El POC no funciona sin Neon; ' +
-        'define la variable en Railway o en tu shell antes de usar generar/verificar/confirmar.',
+      '[auto-domains] AVISO: DATABASE_URL no está definida. El MVP no funciona sin Neon; ' +
+        'define la variable en Railway o en tu shell antes de usar crear/verificar/confirmar.',
     );
   } else {
     initDb(config.databaseUrl);
   }
 
-  // Motor semántico híbrido: generador propio + Gemini (opcional).
+  // Motor semántico del backend: adaptadores de IA (Gemini opcional) para
+  // enriquecer (Con IA) y calificar (automática). La generación inicial corre
+  // en el frontend con unique-names-generator.
   const adaptadores = config.geminiApiKey
     ? [new GeminiAdapter(config.geminiApiKey, config.geminiModel)]
     : [];
-  const orchestrator = new Orchestrator(new OwnGenerator(), adaptadores);
+  const orchestrator = new Orchestrator(adaptadores);
 
   // Chequeador real de disponibilidad en Cloudflare (solo domain-check, read-only).
   const checker = new CloudflareChecker({
@@ -49,16 +50,16 @@ function main(): void {
   app.use(healthRouter);
 
   const routerPropuesta = buildPropuestaRouter(service, config);
-  app.use('/api/propuesta', routerPropuesta);
+  app.use('/api/propuestas', routerPropuesta);
 
-  // Fin visible del POC: el aprovisionamiento no está implementado.
-  // En el MVP, tras el pago, este endpoint marcaría el dominio como "asignado"
+  // Fin visible del MVP: el aprovisionamiento no está implementado.
+  // Tras el pago, este endpoint marcaría el dominio como "asignado"
   // y detonaría compra/DNS/Vercel/correo.
   app.post('/api/provisionar', (_req, res) => {
     res.status(501).json({
       error: 'Not Implemented',
       mensaje:
-        'El aprovisionamiento no está implementado en esta versión (POC). ' +
+        'El aprovisionamiento no está implementado en esta versión (MVP). ' +
         'En el MVP, tras el pago, este endpoint marcaría el dominio como "asignado" ' +
         'y detonaría la compra, la zona DNS, el despliegue del template y el correo.',
       siguientePaso: 'pago',

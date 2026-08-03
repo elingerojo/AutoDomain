@@ -7,6 +7,7 @@ import type { EstadoDominio, TierDominio } from '../shared/models.js';
 export type { EstadoDominio, TierDominio };
 
 export const ESTADOS = {
+  CANDIDATO: 'candidato',
   PREGUNTADO: 'preguntado',
   DISPONIBLE: 'disponible',
   NO_DISPONIBLE: 'no_disponible',
@@ -15,6 +16,7 @@ export const ESTADOS = {
 } as const;
 
 export const TRANSICIONES_VALIDAS: Record<EstadoDominio, EstadoDominio[]> = {
+  candidato: ['preguntado'],
   preguntado: ['disponible', 'no_disponible'],
   disponible: ['solicitado'],
   no_disponible: [],

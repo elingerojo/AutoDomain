@@ -16,6 +16,8 @@ const DEFAULTS = {
   corsOrigin: 'http://localhost:4200',
   geminiModel: 'gemini-3.5-flash-lite',
   maxVerifyCandidates: 10,
+  maxBases: 40,
+  geminiReduceLimit: 30,
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -29,6 +31,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(
       `MAX_VERIFY_CANDIDATES inválido: "${env.MAX_VERIFY_CANDIDATES}". Debe estar entre 1 y 20.`,
     );
+  }
+
+  const maxBases = Number(env.MAX_BASES ?? DEFAULTS.maxBases);
+  if (Number.isNaN(maxBases) || maxBases <= 0 || maxBases > 100) {
+    throw new Error(`MAX_BASES inválido: "${env.MAX_BASES}". Debe estar entre 1 y 100.`);
+  }
+
+  const geminiReduceLimit = Number(env.GEMINI_REDUCE_LIMIT ?? DEFAULTS.geminiReduceLimit);
+  if (Number.isNaN(geminiReduceLimit) || geminiReduceLimit <= 0) {
+    throw new Error(`GEMINI_REDUCE_LIMIT inválido: "${env.GEMINI_REDUCE_LIMIT}". Debe ser un número positivo.`);
   }
 
   // trust proxy: número de saltos, 'true' o 'false' (default 1 = confiar en el proxy directo).
@@ -56,5 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: env.DATABASE_URL ?? '',
     corsOrigin: env.CORS_ORIGIN || DEFAULTS.corsOrigin,
     maxVerifyCandidates,
+    maxBases,
+    geminiReduceLimit,
   };
 }
