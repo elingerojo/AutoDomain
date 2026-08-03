@@ -116,7 +116,7 @@
           <app-word-cloud [candidatos]="candidatos()" [maximo]="1" (toggle)="toggle($event)" />
           <app-dominio-list [candidatos]="candidatos()" [maximo]="1" (toggle)="toggle($event)" />
 
-          @if (seleccionados() === 0) {
+          @if (candidatos().length === 0) {
             <p class="mt-6 text-sm text-slate-500">
               No encontramos dominios disponibles con los candidatos seleccionados.
               <button type="button" (click)="volverAEditar()" class="text-indigo-600 underline ml-1">Intentar con otra idea</button>.
