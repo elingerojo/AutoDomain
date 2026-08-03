@@ -89,6 +89,20 @@ export class Seccion3ValidarComponent {
   );
 
   constructor() {
+    // Reinicia la Sección 3 cuando llegan candidatos NUEVOS desde la Sección 2
+    // (un nuevo "Guardar y continuar"). Descarta resultados de verificación
+    // previos que el visitante abandonó al volver a la Sección 2 a mejorar
+    // las palabras: se vuelve a la fase de selección con la lista nueva.
+    effect(() => {
+      this.candidatos();
+      this.fase.set('select');
+      this.seleccionados.set([]);
+      this.resultados.set([]);
+      this.elegido.set(null);
+      this.errorMensaje.set(null);
+      this.mostrarAdvertencia.set(false);
+    });
+
     effect(() => {
       const estado = this.recursoVerificar.status();
       if (estado === 'resolved') {
