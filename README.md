@@ -56,6 +56,7 @@ npm start          # producción (node dist/index.js)
 | Variable | Requerida | Default | Descripción |
 |---|---|---|---|
 | `PORT` | no | `3000` | Puerto del servidor. |
+| `TRUST_PROXY` | no | `1` | Saltos de proxy a confiar (Express `trust proxy`). Detrás de Railway/Vercel evita el error `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` de `express-rate-limit`. Acepta número, `true` o `false`. |
 | `CLOUDFLARE_API_TOKEN` | para verificar | — | Token con permisos de lectura del Registrar API (`domain-check`). |
 | `CLOUDFLARE_ACCOUNT_ID` | para verificar | — | ID de cuenta Cloudflare. |
 | `GEMINI_API_KEY` | no | — | Si falta, el POC funciona solo con el generador propio. |

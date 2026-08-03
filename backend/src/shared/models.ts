@@ -69,6 +69,9 @@ export interface ProvisionarRequest {
 
 export interface Config {
   port: number;
+  // Saltos de proxy a confiar para identificar al cliente real (Express trust proxy).
+  // Detrás de proxies (Railway/Vercel) evita el error ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+  trustProxy: number | boolean;
   cloudflareApiToken: string;
   cloudflareAccountId: string;
   geminiApiKey: string;

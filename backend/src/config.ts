@@ -31,8 +31,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  // trust proxy: número de saltos, 'true' o 'false' (default 1 = confiar en el proxy directo).
+  const trustProxyRaw = env.TRUST_PROXY ?? '1';
+  let trustProxy: number | boolean;
+  if (trustProxyRaw === 'true') {
+    trustProxy = true;
+  } else if (trustProxyRaw === 'false') {
+    trustProxy = false;
+  } else {
+    trustProxy = Number(trustProxyRaw);
+    if (Number.isNaN(trustProxy) || trustProxy < 0) {
+      throw new Error(`TRUST_PROXY inválido: "${trustProxyRaw}". Usa un número de saltos, 'true' o 'false'.`);
+    }
+  }
+
   return {
     port,
+    trustProxy,
     cloudflareApiToken: env.CLOUDFLARE_API_TOKEN ?? '',
     cloudflareAccountId: env.CLOUDFLARE_ACCOUNT_ID ?? '',
     geminiApiKey: env.GEMINI_API_KEY ?? '',

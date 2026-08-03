@@ -40,6 +40,9 @@ function main(): void {
   const service = new PropuestaService({ config, orchestrator, checker });
 
   const app = express();
+  // Confiar en el proxy (Railway/Vercel) para que express-rate-limit identifique al
+  // cliente real (evita ERR_ERL_UNEXPECTED_X_FORWARDED_FOR).
+  app.set('trust proxy', config.trustProxy);
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: '100kb' }));
 
